@@ -2,7 +2,19 @@
 
 [中文](README.zh-CN.md)
 
-Native Windows Computer Use bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It uses the DSH Cordis tool registry directly and does not use MCP. Verified against DSH `0.1.1-rc.1`.
+Native Windows Computer Use bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It uses the DSH Cordis tool registry directly and does not use MCP. Verified against DSH `0.2.1-rc.5`.
+
+## Compatibility
+
+| dsh line | plugin | notes |
+| --- | --- | --- |
+| `>= 0.2.0-rc.1 < 0.3.0` | `0.3.x` | this release — configuration through the plugin's own volatile fields |
+| `0.1.x` | `0.2.x` | used the removed `dsh-settings` namespaces + a custom settings card; **does not load on dsh 0.2** |
+
+Upgrading from 0.2.x: move `computer-use-vision` / `computer-use-control` values
+into the `computer-use-settings` row's `config` (`vision.*` and `enabled`).
+The composer on/off pill and the custom settings card are gone with the 0.1.x
+client runtime; the master switch is now the `enabled` field of the same form.
 
 ## Capabilities
 
@@ -20,28 +32,30 @@ Every Computer Use tool asks through DSH's native approval service by default. `
 
 Two independent gates guard every computer action:
 
-- **Master switch** (since 0.2.2): the **Computer Use: On/Off** pill on the right side of the composer toggles the `computer-use-control` setting. When disabled, all `computer_*` tools are denied with an explicit reason.
+- **Master switch**: the `enabled` field of the `computer-use-settings` entry. When false, all `computer_*` tools are denied with an explicit reason. Volatile, so a change takes effect without a restart.
 - **Approval gate**: `tools/pre-execute` returns an `ask` request for every `computer_*` call while `requireApproval` is `true` (the bundled `cordis.patch.yml` keeps it enabled). Turn it off only if you accept running computer actions without confirmation; changing it requires a DSH restart.
 
 ## Vision model settings
 
-After installing and restarting DSH, open **Settings > Plugins > Plugin configuration**, then expand **Computer Use Vision**. Enter an OpenAI-compatible HTTPS base URL, API key, vision-capable model name, and response-token limit, then enable the model. The API key is stored in DSH's settings secret field and is not included in Cordis configuration or tool responses.
+After installing and restarting DSH, open **Settings > Plugins > Plugin configuration**, then expand the `computer-use-settings` entry. Enter an OpenAI-compatible HTTPS base URL, API key, vision-capable model name, and response-token limit, then enable the model. The API key is declared `role('secret')`, so it is redacted from every client-facing projection and is not included in tool responses.
 
 | Field | Requirement |
 | --- | --- |
-| Enabled | Turn this on only after the endpoint, key, and model are configured. |
-| Base URL | An HTTPS OpenAI-compatible API base URL, such as `https://api.example.com/v1`. |
-| API Key | Stored as a write-only DSH secret. Leaving the field blank during an update preserves the existing key. |
-| Model | The vision-capable model identifier accepted by the provider. |
-| Max Tokens | An integer from `64` to `8192`; the default is `1000`. |
+| `vision.enabled` | Turn this on only after the endpoint, key, and model are configured. |
+| `vision.baseURL` | An HTTPS OpenAI-compatible API base URL, such as `https://api.example.com/v1`. |
+| `vision.apiKey` | Stored as a write-only DSH secret. Leaving the field blank during an update preserves the existing key. |
+| `vision.model` | The vision-capable model identifier accepted by the provider. |
+| `vision.maxTokens` | An integer from `64` to `8192`; the default is `1000`. |
 
 `computer_observe` sends the current screenshot only to this configured endpoint. Keep it disabled unless you understand where the visual data will be processed.
 
-![Computer Use Vision settings card](assets/computer-use-vision-settings.png)
-
 ### Why this appears in the settings UI
 
-DSH only exposes selected settings namespaces to its browser configuration API. The plugin registers the vision configuration as a configurable model provider, so the native Web UI can safely read and save it. Computer-control tools are loaded separately, preventing their runtime dependencies from delaying the settings card.
+DSH exposes a plugin's volatile configuration as a form keyed by its profile
+entry id. The plugin declares its vision fields volatile and registers
+`computer-use-vision` as a configurable model provider pointing at that entry,
+so the native Models page can read and save it. The `computer-use` tools row is
+mounted separately, keeping its runtime dependencies out of the settings path.
 
 ## Install
 
@@ -84,7 +98,7 @@ dsh web --port 3082
 # Open http://127.0.0.1:3082, then Settings > Plugins > Plugin configuration.
 ```
 
-If the card is absent, restart DSH after rebuilding or reinstalling the plugin. Do not use a cached page from a different DSH instance or profile.
+If the form is absent, restart DSH after rebuilding or reinstalling the plugin. Do not use a cached page from a different DSH instance or profile.
 
 ## Development
 
