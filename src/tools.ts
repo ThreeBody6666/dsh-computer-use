@@ -1,14 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import Schema from '@deepseek-ai/schemastery'
+import { readEnabled, readVisionSettings, settingsConfig, type Config as SettingsConfig } from './index.js'
 import { analyzeScreenshot, type VisionSettings } from './vision.js'
 import { invokeWindows, screenBounds, screenshot } from './windows.js'
 import { assertDuration, assertKey, assertPoint, assertSafeShortcut, assertText, type MouseButton } from './validation.js'
 
 export const name = 'computer-use-tools'
-export const inject = ['tools', 'attachments', 'settings']
+export const inject = ['tools', 'attachments']
 
 export interface Config {
   requireApproval: boolean
@@ -28,16 +28,24 @@ function actionNames(action: string): string {
   return action.replace('computer_', '').replaceAll('_', ' ')
 }
 
-/** Read the computer-use master switch (undefined or missing => enabled). */
-function isEnabled(ctx: Context): boolean {
-  const control = ctx.settings.get(settingsNamespace('computer-use-control')) as { enabled?: boolean } | undefined
-  return control === undefined || control.enabled !== false
+/**
+ * Resolve the settings row that owns the vision model and the master switch.
+ *
+ * Both live on the `computer-use-settings` entry's own configuration, which the
+ * tools row does not receive. That row publishes it through `settingsConfig()`,
+ * and the volatile references are read on every call, so a write from the
+ * settings form takes effect without remounting either row.
+ */
+function settingsConfigOf(): SettingsConfig | undefined {
+  const config = settingsConfig()
+  return config !== undefined && typeof config.enabled?.get === 'function' ? config : undefined
 }
 
 function addEnabledGate(ctx: Context): void {
   ctx.on('tools/pre-execute', async (execution, next) => {
     if (!execution.name.startsWith('computer_')) return next()
-    if (isEnabled(ctx)) return next()
+    const config = settingsConfigOf()
+    if (config === undefined || readEnabled(config)) return next()
     return { kind: 'deny', reason: 'Computer Use is disabled (turn it back on from the composer switch or the plugin settings).' }
   })
 }
@@ -62,9 +70,9 @@ export function apply(ctx: Context, config: Config): void {
   addApprovalGate(ctx, config)
   const visionSettings = {
     get(): VisionSettings {
-      const value = ctx.settings.get(settingsNamespace('computer-use-vision'))
-      if (value === undefined) throw new Error('Computer Use vision settings are unavailable.')
-      return value as VisionSettings
+      const settings = settingsConfigOf()
+      if (settings === undefined) throw new Error('Computer Use vision settings are unavailable: the computer-use-settings row is not mounted.')
+      return readVisionSettings(settings)
     },
   }
 
